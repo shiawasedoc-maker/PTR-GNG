@@ -8596,3 +8596,531 @@ document.addEventListener("click",function(){
 })();
 </script>
 
+
+<!-- =====================================================
+     FINAL DISPLAY PATCH
+     1. Daily Leave History
+     2. One HP bar per row on mobile
+     3. Compact inactive months on mobile
+===================================================== -->
+
+<style id="final-calendar-display-patch">
+
+/* =========================================
+   MOBILE: ONE EMPLOYEE PER ROW
+========================================= */
+
+@media (max-width: 600px) {
+
+  #quotaSection .quota-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    column-gap: 0 !important;
+    row-gap: 20px !important;
+  }
+
+  #quotaSection .quota-person {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* =======================================
+     MOBILE: COMPACT INACTIVE MONTHS
+  ======================================= */
+
+  #calendarGrid .month-card.mobile-inactive-month {
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 12px !important;
+    display: flex !important;
+    align-items: center !important;
+    align-self: start !important;
+    overflow: hidden !important;
+    cursor: default !important;
+    transition: none !important;
+  }
+
+  #calendarGrid .month-card.mobile-inactive-month:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  #calendarGrid .month-card.mobile-inactive-month .mini-calendar {
+    display: none !important;
+  }
+
+  #calendarGrid .month-card.mobile-inactive-month .month-name {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+  }
+
+  #calendarGrid .month-card.mobile-inactive-month .month-name::after {
+    content: attr(data-short-month);
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    color: #777b86;
+  }
+}
+
+
+/* =========================================
+   DAILY LEAVE HISTORY STYLE
+========================================= */
+
+#personHistoryFinal .ph-daily-row {
+  justify-content: flex-start !important;
+  align-items: center !important;
+  padding: 9px 3px !important;
+}
+
+#personHistoryFinal .ph-daily-row .ph-month {
+  font-weight: 600 !important;
+  white-space: normal !important;
+}
+
+</style>
+
+
+<script id="final-calendar-display-script">
+(function () {
+  "use strict";
+
+  if (window.__finalCalendarDisplayPatch) return;
+  window.__finalCalendarDisplayPatch = true;
+
+
+  /* =========================================
+     1. COMPACT INACTIVE MONTHS
+     ========================================= */
+
+  function applyCompactMonths() {
+
+    const grid = document.getElementById("calendarGrid");
+    const yearLabel = document.getElementById("yearLabel");
+
+    if (!grid || !yearLabel) return;
+
+    const year = Number(yearLabel.textContent);
+    const cards = grid.querySelectorAll(".month-card");
+
+    cards.forEach((card, index) => {
+
+      const isInactive =
+        (year === 2026 && index <= 3) ||
+        (year === 2027 && index >= 6);
+
+      const name = card.querySelector(".month-name");
+
+      if (!name) return;
+
+      card.classList.toggle(
+        "mobile-inactive-month",
+        isInactive
+      );
+
+      if (isInactive) {
+        name.setAttribute(
+          "data-short-month",
+          MONTHS[index].slice(0, 3).toUpperCase()
+        );
+      } else {
+        name.removeAttribute("data-short-month");
+      }
+
+    });
+  }
+
+
+  /*
+     Wrap the original renderYear function.
+     The original calendar rendering is preserved.
+  */
+
+  const originalRenderYear = window.renderYear;
+
+  if (typeof originalRenderYear === "function") {
+
+    window.renderYear = function () {
+
+      const result = originalRenderYear.apply(this, arguments);
+
+      applyCompactMonths();
+
+      return result;
+    };
+
+  }
+
+  // Apply to the calendar already displayed.
+  applyCompactMonths();
+
+
+  /* =========================================
+     2. BUILD DAILY LEAVE HISTORY
+     ========================================= */
+
+  function getDailyLeaveDates(person) {
+
+    const dates = new Set();
+
+    EVENTS.forEach(event => {
+
+      if (
+        event.person !== person ||
+        event.type !== "leave" ||
+        !event.start ||
+        !event.end ||
+        event.start > event.end
+      ) {
+        return;
+      }
+
+      const current = new Date(event.start + "T12:00:00");
+      const finish = new Date(event.end + "T12:00:00");
+
+      while (current <= finish) {
+
+        const year = current.getFullYear();
+        const month = current.getMonth() + 1;
+        const day = current.getDate();
+
+        const key =
+          `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+        const isWeekend =
+          current.getDay() === 0 ||
+          current.getDay() === 6;
+
+        const isHoliday =
+          !!HOLIDAYS[year]?.[key];
+
+        if (!isWeekend && !isHoliday) {
+          dates.add(key);
+        }
+
+        current.setDate(current.getDate() + 1);
+      }
+
+    });
+
+    return [...dates].sort();
+  }
+
+
+  function renderDailyLeaveHistory(person) {
+
+    const modal = document.getElementById("personHistoryFinal");
+
+    if (!modal || !modal.classList.contains("show")) return;
+
+    const leaveArea = modal.querySelector("#phLeaves");
+
+    if (!leaveArea) return;
+
+    const dates = getDailyLeaveDates(person);
+
+    leaveArea.innerHTML = "";
+
+    if (!dates.length) {
+
+      const empty = document.createElement("div");
+      empty.className = "ph-empty";
+      empty.textContent = "No leave records.";
+
+      leaveArea.appendChild(empty);
+      return;
+    }
+
+    dates.forEach(key => {
+
+      const [year, month, day] = key.split("-").map(Number);
+
+      const row = document.createElement("div");
+      row.className = "ph-row ph-daily-row";
+
+      const dateLabel = document.createElement("span");
+      dateLabel.className = "ph-month";
+
+      dateLabel.textContent =
+        `${day} ${MONTHS[month - 1]} ${year}`;
+
+      row.appendChild(dateLabel);
+      leaveArea.appendChild(row);
+
+    });
+
+  }
+
+
+  /* =========================================
+     3. APPLY AFTER EXISTING HISTORY OPENS
+     ========================================= */
+
+  document.addEventListener("click", function (event) {
+
+    const personBox = event.target.closest(
+      "#quotaSection .quota-person"
+    );
+
+    if (!personBox) return;
+
+    const nameElement = personBox.querySelector(".quota-name");
+
+    if (!nameElement) return;
+
+    const person = nameElement.textContent.trim();
+
+    if (!COLORS[person]) return;
+
+    /*
+       The existing history click handler runs first.
+       This handler then changes only the Leave History
+       display, preserving the existing modal and
+       Elective History.
+    */
+
+    renderDailyLeaveHistory(person);
+
+  }, true);
+
+
+  console.log("Final calendar display patch installed.");
+
+})();
+</script>
+
+
+<!-- FIX: LEAVE HISTORY AS COMMA-SEPARATED DAILY DATES -->
+<style id="daily-leave-history-format">
+#personHistoryFinal .ph-row.daily-history-row {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  gap: 0 !important;
+  text-align: left !important;
+  padding: 12px 3px !important;
+}
+
+#personHistoryFinal .ph-row.daily-history-row .ph-days {
+  text-align: left !important;
+  color: #555b68 !important;
+  white-space: normal !important;
+  line-height: 1.6 !important;
+}
+</style>
+
+<script id="daily-leave-history-format-script">
+(function () {
+  "use strict";
+
+  if (window.__dailyLeaveHistoryFormatV2) return;
+  window.__dailyLeaveHistoryFormatV2 = true;
+
+  const originalShowHistory = window.showHistory;
+
+  if (typeof originalShowHistory !== "function") {
+    console.error("Daily Leave History: showHistory() not found.");
+    return;
+  }
+
+  const shortMonths = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+  ];
+
+  function getWorkingLeaveDates(person) {
+    const dates = new Set();
+
+    EVENTS.forEach(event => {
+      if (
+        event.person !== person ||
+        event.type !== "leave" ||
+        !event.start ||
+        !event.end
+      ) return;
+
+      const current = new Date(event.start + "T12:00:00");
+      const finish = new Date(event.end + "T12:00:00");
+
+      if (
+        Number.isNaN(current.getTime()) ||
+        Number.isNaN(finish.getTime()) ||
+        current > finish
+      ) return;
+
+      while (current <= finish) {
+        const y = current.getFullYear();
+        const m = current.getMonth();
+        const d = current.getDate();
+
+        const key =
+          `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+        const weekend =
+          current.getDay() === 0 ||
+          current.getDay() === 6;
+
+        const holiday = Boolean(HOLIDAYS[y]?.[key]);
+
+        if (!weekend && !holiday) {
+          dates.add(key);
+        }
+
+        current.setDate(current.getDate() + 1);
+      }
+    });
+
+    return [...dates].sort();
+  }
+
+  window.showHistory = function (person) {
+    // Keep the original popup, quota and elective rendering.
+    const result = originalShowHistory.apply(this, arguments);
+
+    const modal = document.getElementById("personHistoryFinal");
+    const leaveArea = modal?.querySelector("#phLeaves");
+
+    if (!leaveArea) return result;
+
+    const dates = getWorkingLeaveDates(person);
+    const groups = new Map();
+
+    dates.forEach(key => {
+      const [year, month, day] = key.split("-").map(Number);
+      const groupKey = `${year}-${month}`;
+
+      if (!groups.has(groupKey)) {
+        groups.set(groupKey, {
+          year,
+          month,
+          days: []
+        });
+      }
+
+      groups.get(groupKey).days.push(day);
+    });
+
+    leaveArea.replaceChildren();
+
+    if (groups.size === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ph-empty";
+      empty.textContent = "No leave records.";
+      leaveArea.appendChild(empty);
+      return result;
+    }
+
+    [...groups.values()]
+      .sort((a, b) =>
+        a.year - b.year || a.month - b.month
+      )
+      .forEach(group => {
+        const row = document.createElement("div");
+        row.className = "ph-row daily-history-row";
+
+        const text = document.createElement("span");
+        text.className = "ph-days";
+
+        text.textContent =
+          `${group.days.join(", ")} ${shortMonths[group.month - 1]} ${group.year}`;
+
+        row.appendChild(text);
+        leaveArea.appendChild(row);
+      });
+
+    return result;
+  };
+
+  console.log("Daily Leave History format installed.");
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  if (window.__commaLeaveHistoryPatch) return;
+  window.__commaLeaveHistoryPatch = true;
+
+  const monthNames = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+  ];
+
+  function formatLeaveDates(event) {
+    if (!event || !event.start || !event.end) return "";
+
+    const groups = {};
+    const current = new Date(event.start + "T12:00:00");
+    const finish = new Date(event.end + "T12:00:00");
+
+    while (current <= finish) {
+      const year = current.getFullYear();
+      const month = current.getMonth();
+      const day = current.getDate();
+      const key = `${year}-${month}`;
+
+      if (!groups[key]) {
+        groups[key] = {
+          year: year,
+          month: month,
+          days: []
+        };
+      }
+
+      groups[key].days.push(day);
+      current.setDate(current.getDate() + 1);
+    }
+
+    return Object.values(groups)
+      .map(group =>
+        `${group.days.join(", ")} ${monthNames[group.month]} ${group.year}`
+      )
+      .join(", ");
+  }
+
+  function updateLeaveHistory() {
+    const list = document.getElementById("editableLeaveList");
+    if (!list) return;
+
+    list.querySelectorAll(".editable-history-record").forEach(card => {
+      const index = Number(card.dataset.eventIndex);
+      const event = EVENTS[index];
+
+      if (!event || event.type !== "leave") return;
+
+      const date = card.querySelector(
+        ".editable-history-record-date"
+      );
+
+      if (!date) return;
+
+      const newText = formatLeaveDates(event);
+
+      if (date.textContent !== newText) {
+        date.textContent = newText;
+      }
+    });
+  }
+
+  const leaveList = document.getElementById("editableLeaveList");
+  if (!leaveList) return;
+
+  // แก้รายการที่มีอยู่แล้ว
+  updateLeaveHistory();
+
+  // แก้ให้อัตโนมัติเมื่อเปิดประวัติใหม่หรือมีการแก้ไขวันลา
+  const observer = new MutationObserver(() => {
+    updateLeaveHistory();
+  });
+
+  observer.observe(leaveList, {
+    childList: true,
+    subtree: true
+  });
+
+})();
+</script>

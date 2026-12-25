@@ -9366,3 +9366,225 @@ document.addEventListener("click",function(){
   console.log("Mobile monthly calendar layout fix activated.");
 })();
 </script>
+
+
+<style>
+/* Mobile: every calendar day must remain exactly the same size */
+@media (max-width: 600px) {
+  #fullCalendar .full-day {
+    box-sizing: border-box !important;
+    height: 72px !important;
+    min-height: 72px !important;
+    max-height: 72px !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+
+  #fullCalendar .leave-event-band {
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+}
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  if (window.__mobileCalendarEqualCellsFix) return;
+  window.__mobileCalendarEqualCellsFix = true;
+
+  const originalRenderer = renderMonthEvents;
+
+  renderMonthEvents = function (year, month) {
+    const calendar = document.getElementById("fullCalendar");
+    if (!calendar) return;
+
+    const mobile = window.matchMedia("(max-width: 600px)").matches;
+
+    // Desktop: preserve the existing renderer exactly.
+    if (!mobile) {
+      return originalRenderer.call(this, year, month);
+    }
+
+    calendar.querySelectorAll(".leave-event-band")
+      .forEach(el => el.remove());
+
+    const cells = Array.from(
+      calendar.querySelectorAll(".full-day:not(.empty)")
+    );
+
+    // Keep every day cell at its original mobile height.
+    cells.forEach(cell => {
+      cell.style.setProperty("height", "72px", "important");
+      cell.style.setProperty("min-height", "72px", "important");
+      cell.style.setProperty("max-height", "72px", "important");
+    });
+
+    const monthPrefix =
+      `${year}-${String(month + 1).padStart(2, "0")}`;
+
+    const events = EVENTS
+      .map((event, index) => ({
+        ...event,
+        _index: index
+      }))
+      .filter(event =>
+        event.start.slice(0, 7) === monthPrefix
+      )
+      .sort((a, b) => b._index - a._index);
+
+    /*
+      Allocate lanes by checking actual date overlap.
+      Events on different dates can reuse the same lane.
+    */
+    const lanes = [];
+
+    events.forEach(event => {
+      let lane = 0;
+
+      while (
+        lanes[lane] &&
+        lanes[lane].some(other =>
+          event.start <= other.end &&
+          event.end >= other.start
+        )
+      ) {
+        lane++;
+      }
+
+      if (!lanes[lane]) lanes[lane] = [];
+
+      lanes[lane].push(event);
+      event._lane = lane;
+    });
+
+    const laneCount = Math.max(1, lanes.length);
+
+    /*
+      Available vertical area:
+      - Leave space for the date number at the top.
+      - Leave a small margin at the bottom.
+      - Fit every lane inside the fixed 72px cell.
+    */
+    const topStart = 27;
+    const bottomSpace = 5;
+    const gap = laneCount > 1 ? 1 : 0;
+    const availableHeight = 72 - topStart - bottomSpace;
+
+    const bandHeight = Math.max(
+      1,
+      Math.min(
+        6,
+        (availableHeight - gap * (laneCount - 1)) / laneCount
+      )
+    );
+
+    const laneStep = bandHeight + gap;
+
+    events.forEach(event => {
+      const start = Number(event.start.slice(8, 10));
+      const end = Number(event.end.slice(8, 10));
+      const middle = Math.floor((start + end) / 2);
+
+      for (let day = start; day <= end; day++) {
+        const cell = cells[day - 1];
+        if (!cell) continue;
+
+        const band = document.createElement("div");
+
+        band.className = "leave-event-band";
+        band.dataset.eventIndex = event._index;
+
+        band.title =
+          `${event.person} · ${
+            event.type === "elective" ? event.label : "Leave"
+          } · ${event.start} – ${event.end}`;
+
+        // Vertical position: compact and contained within the cell.
+        band.style.setProperty(
+          "top",
+          `${topStart + event._lane * laneStep}px`,
+          "important"
+        );
+
+        band.style.setProperty(
+          "height",
+          `${bandHeight}px`,
+          "important"
+        );
+
+        band.style.setProperty(
+          "min-height",
+          "0",
+          "important"
+        );
+
+        // Preserve the original horizontal positioning.
+        band.style.left = day === start ? "2px" : "0";
+        band.style.right = day === end ? "2px" : "0";
+
+        band.style.backgroundColor =
+          COLORS[event.person] || "#777";
+
+        band.style.pointerEvents = "auto";
+        band.style.cursor = "pointer";
+
+        if (day === start) {
+          band.style.borderRadius = "4px 0 0 4px";
+        }
+
+        if (day === end) {
+          band.style.borderRadius = "0 4px 4px 0";
+        }
+
+        if (day === start && day === end) {
+          band.style.borderRadius = "4px";
+        }
+
+        if (event.type === "elective") {
+          band.style.borderTop = "1px solid #302c46";
+          band.style.borderBottom = "1px solid #302c46";
+
+          if (day === start) {
+            band.style.borderLeft = "1px solid #302c46";
+          }
+
+          if (day === end) {
+            band.style.borderRight = "1px solid #302c46";
+          }
+        }
+
+        if (day === middle) {
+          const label = document.createElement("span");
+
+          label.className = "leave-event-label";
+          label.textContent =
+            event.type === "elective"
+              ? `${event.person} - ${event.label || "Elective"}`
+              : event.person;
+
+          band.appendChild(label);
+        }
+
+        cell.appendChild(band);
+      }
+    });
+  };
+
+  // Re-render the currently displayed month.
+  if (
+    typeof selectedMonth !== "undefined" &&
+    selectedMonth !== null
+  ) {
+    renderMonthEvents(currentYear, selectedMonth);
+  }
+
+  console.log("Mobile equal-size calendar cells fix activated.");
+
+})();
+</script>

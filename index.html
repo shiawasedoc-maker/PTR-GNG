@@ -9588,3 +9588,341 @@ document.addEventListener("click",function(){
 
 })();
 </script>
+
+
+<script>
+(function () {
+  "use strict";
+
+  if (window.__addTnLeaveFeb152027) return;
+  window.__addTnLeaveFeb152027 = true;
+
+  // Add Tn's leave: 15–16 February 2027
+  const newLeave = {
+    person: "Tn",
+    type: "leave",
+    start: "2027-02-15",
+    end: "2027-02-16"
+  };
+
+  // Prevent duplicate insertion.
+  const alreadyExists = EVENTS.some(event =>
+    event.person === "Tn" &&
+    event.type === "leave" &&
+    event.start === newLeave.start &&
+    event.end === newLeave.end
+  );
+
+  if (!alreadyExists) {
+    EVENTS.push(newLeave);
+  }
+
+  // Recalculate working-day leave statistics.
+  Object.keys(COLORS).forEach(person => {
+    eventStats[person].leave = 0;
+    eventStats[person].electives = [];
+  });
+
+  function isWorkingDay(date) {
+    const key = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+
+    return date.getDay() !== 0 &&
+      date.getDay() !== 6 &&
+      !HOLIDAYS[date.getFullYear()]?.[key];
+  }
+
+  const leaveDates = {};
+
+  EVENTS.forEach(event => {
+    if (!eventStats[event.person]) return;
+
+    if (event.type === "elective") {
+      eventStats[event.person].electives.push(event);
+      return;
+    }
+
+    if (event.type !== "leave") return;
+
+    const date = new Date(event.start + "T12:00:00");
+    const end = new Date(event.end + "T12:00:00");
+
+    while (date <= end) {
+      if (isWorkingDay(date)) {
+        const key = [
+          date.getFullYear(),
+          String(date.getMonth() + 1).padStart(2, "0"),
+          String(date.getDate()).padStart(2, "0")
+        ].join("-");
+
+        if (!leaveDates[event.person]) {
+          leaveDates[event.person] = new Set();
+        }
+
+        leaveDates[event.person].add(key);
+      }
+
+      date.setDate(date.getDate() + 1);
+    }
+  });
+
+  Object.keys(COLORS).forEach(person => {
+    eventStats[person].leave =
+      leaveDates[person]?.size || 0;
+
+    eventStats[person].electives.sort(
+      (a, b) => a.start.localeCompare(b.start)
+    );
+  });
+
+  // Refresh HP bars while preserving past/future segment behavior.
+  const today = [
+    new Date().getFullYear(),
+    String(new Date().getMonth() + 1).padStart(2, "0"),
+    String(new Date().getDate()).padStart(2, "0")
+  ].join("-");
+
+  document.querySelectorAll(".quota-person").forEach(personEl => {
+    const person =
+      personEl.querySelector(".quota-name")?.textContent.trim();
+
+    if (!person || !COLORS[person]) return;
+
+    const dates = [...(leaveDates[person] || [])].sort();
+    const past = dates.filter(date => date <= today).length;
+    const future = dates.length - past;
+
+    const segments = [
+      ...personEl.querySelectorAll(".quota-segment")
+    ];
+
+    segments.forEach((segment, index) => {
+      segment.style.order = index;
+      segment.classList.remove(
+        "active", "future", "used-past"
+      );
+
+      if (index < past) {
+        segment.classList.add("used-past");
+      } else if (index < past + future) {
+        segment.classList.add("future");
+      } else {
+        segment.classList.add("active");
+      }
+    });
+
+    const remaining = Math.max(0, MAX_QUOTA - dates.length);
+    const count = personEl.querySelector(".quota-count");
+
+    if (count) {
+      count.textContent = `${remaining}/20 วัน`;
+    }
+  });
+
+  // Refresh the annual or currently open monthly calendar.
+  if (selectedMonth !== null) {
+    renderMonthEvents(currentYear, selectedMonth);
+  } else {
+    renderYear();
+  }
+
+  console.log("Added Tn leave: 15–16 February 2027");
+})();
+</script>
+
+
+<style>
+/* HP bar: past leave slots stay invisible at the far right */
+#quotaSection .quota-segment.used-past {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+#quotaSection .quota-segment.used-past::before,
+#quotaSection .quota-segment.used-past::after {
+  display: none !important;
+}
+
+/* Future leave: light person-specific color */
+#quotaSection .quota-segment.future {
+  background: var(--person-color) !important;
+  opacity: .42 !important;
+  border: 0 !important;
+}
+
+/* Unused quota: dark person-specific color */
+#quotaSection .quota-segment.active {
+  background: var(--person-color) !important;
+  opacity: 1 !important;
+  border: 0 !important;
+}
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  if (window.__hpBarCorrectLeftToRightOrder) return;
+  window.__hpBarCorrectLeftToRightOrder = true;
+
+  const QUOTA = MAX_QUOTA;
+
+  function dateKey(date) {
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+  }
+
+  function getLeaveDates(person) {
+    const dates = new Set();
+
+    EVENTS.forEach(event => {
+      if (
+        event.person !== person ||
+        event.type !== "leave" ||
+        !event.start ||
+        !event.end
+      ) return;
+
+      const date = new Date(event.start + "T12:00:00");
+      const end = new Date(event.end + "T12:00:00");
+
+      while (date <= end) {
+        const key = dateKey(date);
+        const day = date.getDay();
+        const weekend = day === 0 || day === 6;
+        const holiday = !!HOLIDAYS[date.getFullYear()]?.[key];
+
+        if (!weekend && !holiday) {
+          dates.add(key);
+        }
+
+        date.setDate(date.getDate() + 1);
+      }
+    });
+
+    return [...dates].sort();
+  }
+
+  function refreshCorrectHpOrder() {
+    const section = document.getElementById("quotaSection");
+    if (!section) return;
+
+    const today = dateKey(new Date());
+
+    Object.keys(COLORS).forEach(person => {
+      const personBox = [...section.querySelectorAll(".quota-person")]
+        .find(el =>
+          el.querySelector(".quota-name")?.textContent.trim() === person
+        );
+
+      if (!personBox) return;
+
+      const bar = personBox.querySelector(".quota-bar");
+      if (!bar) return;
+
+      const dates = getLeaveDates(person);
+
+      const past = dates.filter(date => date <= today).length;
+      const future = dates.filter(date => date > today).length;
+
+      const pastSlots = Math.min(QUOTA, past);
+      const futureSlots = Math.min(QUOTA - pastSlots, future);
+      const unusedSlots = Math.max(
+        0,
+        QUOTA - pastSlots - futureSlots
+      );
+
+      const segments = [...bar.querySelectorAll(".quota-segment")];
+
+      // Remove all previous timeline classes and inline overrides.
+      segments.forEach(segment => {
+        segment.classList.remove(
+          "active",
+          "future",
+          "used-past",
+          "ptr-past",
+          "ptr-future",
+          "ptr-unused"
+        );
+
+        segment.style.removeProperty("order");
+        segment.style.removeProperty("background");
+        segment.style.removeProperty("background-color");
+        segment.style.removeProperty("border");
+        segment.style.removeProperty("visibility");
+        segment.style.removeProperty("display");
+        segment.style.removeProperty("opacity");
+      });
+
+      /*
+       * REQUIRED ORDER FROM LEFT TO RIGHT:
+       * 1. Unused quota = dark
+       * 2. Future leave = light
+       * 3. Past leave = invisible at the far right
+       */
+
+      segments.forEach((segment, index) => {
+        if (index < unusedSlots) {
+          segment.classList.add("active");
+        } else if (index < unusedSlots + futureSlots) {
+          segment.classList.add("future");
+        } else {
+          segment.classList.add("used-past");
+        }
+      });
+
+      // Keep all 20 original grid positions.
+      bar.style.gridTemplateColumns =
+        `repeat(${QUOTA}, minmax(0, 1fr))`;
+
+      const remaining = Math.max(0, QUOTA - dates.length);
+      const count = personBox.querySelector(".quota-count");
+
+      if (count) {
+        count.textContent = `${remaining}/${QUOTA} วัน`;
+      }
+
+      if (eventStats[person]) {
+        eventStats[person].leave = dates.length;
+      }
+    });
+  }
+
+  // Apply immediately.
+  refreshCorrectHpOrder();
+
+  // Reapply only when the quota section is replaced.
+  const observer = new MutationObserver(records => {
+    const replaced = records.some(record =>
+      [...record.addedNodes].some(node =>
+        node.nodeType === 1 &&
+        (
+          node.id === "quotaSection" ||
+          node.querySelector?.("#quotaSection")
+        )
+      )
+    );
+
+    if (replaced) {
+      requestAnimationFrame(refreshCorrectHpOrder);
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  window.refreshCorrectHpOrder = refreshCorrectHpOrder;
+
+})();
+</script>
+

@@ -9926,3 +9926,64 @@ document.addEventListener("click",function(){
 })();
 </script>
 
+
+<script>
+/* =========================================
+   FIX: REMOVE NT LEAVE ON SATURDAY
+   27 MARCH 2027
+   ========================================= */
+
+(function () {
+  "use strict";
+
+  if (window.__removeNTMarch272027) return;
+  window.__removeNTMarch272027 = true;
+
+  // Remove the exact leave event, including duplicates.
+  for (let i = EVENTS.length - 1; i >= 0; i--) {
+    const e = EVENTS[i];
+
+    if (
+      e.person === "NT" &&
+      e.type === "leave" &&
+      e.start === "2027-03-27" &&
+      e.end === "2027-03-27"
+    ) {
+      EVENTS.splice(i, 1);
+    }
+  }
+
+  // Recalculate leave quota for everyone using working days only.
+  Object.keys(COLORS).forEach(person => {
+    eventStats[person] = {
+      leave: 0,
+      electives: []
+    };
+  });
+
+  EVENTS.forEach(e => {
+    if (!eventStats[e.person]) return;
+
+    if (e.type === "leave") {
+      eventStats[e.person].leave +=
+        workingDates(e.start, e.end).length;
+    } else if (e.type === "elective") {
+      eventStats[e.person].electives.push(e);
+    }
+  });
+
+  // Refresh calendar and HP bar.
+  renderYear();
+  renderQuota();
+
+  if (selectedMonth !== null) {
+    showMonth(selectedMonth);
+  }
+
+  console.log(
+    "Removed NT leave on 27 March 2027. Quota recalculated."
+  );
+
+})();
+</script>
+
